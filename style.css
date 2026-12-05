@@ -1,0 +1,43 @@
+@import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@400;500;600;700;800&display=swap');
+
+body {
+    font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    background-color: #0b0f19;
+    color: #f1f5f9;
+}
+
+/* 커스텀 스크롤바 */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: #111827;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #334155;
+    border-radius: 3px;
+}
+
+/* 이모지 플로팅 애니메이션 */
+@keyframes floatUp {
+    0% {
+        transform: translateY(0) scale(0.8);
+        opacity: 1;
+    }
+    100% {
+        transform: translateY(-160px) scale(1.3);
+        opacity: 0;
+    }
+}
+
+.floating-emoji {
+    position: absolute;
+    bottom: 24px;
+    animation: floatUp 1.8s ease-out forwards;
+    pointer-events: none;
+    font-size: 1.75rem;
+    filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.4));
+}

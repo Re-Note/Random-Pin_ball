@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>마블 룰렛 멀티 관전 (최대 8인)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Matter.js 물리 엔진 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+    <!-- PeerJS (GitHub Pages 무서버 P2P 실시간 관전 동기화) -->
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col select-none">
+
+<!-- 상단 헤더 -->
+<header class="h-14 border-b border-slate-800 bg-slate-900/90 px-4 flex items-center justify-between shrink-0 z-20">
+    <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+            <i data-lucide="disc" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+            <h1 class="font-bold text-base tracking-tight text-white flex items-center gap-2">
+                마블 룰렛 라이브
+                <span id="roleBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">방장 (Host)</span>
+            </h1>
+        </div>
+    </div>
+
+    <!-- 우측 방 정보 & 공유 버튼 -->
+    <div class="flex items-center gap-2">
+        <div class="hidden sm:flex items-center gap-2 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700/80 text-xs">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" id="connDot"></span>
+            <span class="text-slate-400">방 코드:</span>
+            <span id="roomCodeText" class="font-mono font-bold text-slate-200">연결 중...</span>
+        </div>
+        <button id="copyInviteBtn" class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 active:scale-95 transition text-white text-xs font-semibold px-3 py-2 rounded-lg shadow-md shadow-indigo-600/20 cursor-pointer">
+            <i data-lucide="link" class="w-3.5 h-3.5"></i>
+            <span>초대 링크 복사</span>
+        </button>
+    </div>
+</header>
+
+<!-- 메인 콘텐츠 영역 -->
+<div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- 왼쪽: 컨트롤 & 관전자 패널 -->
+    <aside class="w-full lg:w-80 xl:w-96 border-b lg:border-b-0 lg:border-r border-slate-800 bg-slate-900/60 flex flex-col shrink-0 z-10 max-h-[46vh] lg:max-h-full">
+        <div class="p-4 overflow-y-auto flex-1 space-y-4">
+
+            <!-- 실시간 관전자 목록 (최대 8인) -->
+            <div class="bg-slate-800/60 rounded-xl p-3.5 border border-slate-700/70">
+                <div class="flex items-center justify-between mb-2.5">
+                    <div class="flex items-center gap-1.5">
+                        <i data-lucide="users" class="w-4 h-4 text-indigo-400"></i>
+                        <span class="text-xs font-bold text-slate-200">실시간 접속자</span>
+                        <span id="viewerCountBadge" class="text-[11px] font-mono bg-slate-700 text-indigo-300 px-1.5 py-0.5 rounded">1 / 8</span>
+                    </div>
+                    <button id="addDummyViewerBtn" title="혼자 테스트할 때 가상 관전자를 추가합니다" class="text-[11px] text-slate-400 hover:text-indigo-300 underline cursor-pointer">
+                        + 가상 관전자 추가
+                    </button>
+                </div>
+
+                <!-- 관전자 칩 리스트 -->
+                <div id="viewerList" class="flex flex-wrap gap-1.5 mb-3 min-h-[28px]"></div>
+
+                <!-- 관전자 이름 입력하기 버튼 (핵심 요청 기능) -->
+                <button id="importViewersBtn" class="w-full py-2 px-3 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.99] transition text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-md shadow-emerald-900/30 cursor-pointer">
+                    <i data-lucide="user-plus" class="w-4 h-4"></i>
+                    <span>관전자 이름 입력하기</span>
+                </button>
+            </div>
+
+            <!-- 방장 전용 설정 영역 -->
+            <div id="hostControls" class="space-y-3.5">
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-bold text-slate-300">참가자 명단 (이름*개수 가중치)</label>
+                        <button id="clearEntriesBtn" class="text-[11px] text-slate-400 hover:text-rose-400 cursor-pointer">초기화</button>
+                    </div>
+                    <textarea id="entriesInput" rows="4" placeholder="예: 철수*3, 영희*2, 민수, 지수" class="w-full bg-slate-950/90 border border-slate-700 focus:border-indigo-500 focus:outline-none rounded-xl p-2.5 text-xs text-slate-100 leading-relaxed resize-none">리노트*2, 구슬왕, 행운아*3, 다크호스</textarea>
+                    <p class="text-[11px] text-slate-400 mt-1">쉼표(,) 또는 줄바꿈으로 구분 · <code class="text-indigo-300">이름*3</code> 입력 시 볼 3개 생성</p>
+                </div>
+
+                <!-- 맵 & 당첨 조건 선택 -->
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-400 mb-1">맵 선택</label>
+                        <select id="mapSelect" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
+                            <option value="canyon">핀볼 협곡 (기본)</option>
+                            <option value="windmill">회전 풍차 지옥</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-400 mb-1">당첨 기준</label>
+                        <select id="winConditionSelect" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
+                            <option value="first">🏆 1등 당첨</option>
+                            <option value="last">💀 꼴찌 당첨</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 실행 버튼 그룹 -->
+                <div class="flex gap-2 pt-1">
+                    <button id="startBtn" class="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] transition text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/25 cursor-pointer">
+                        <i data-lucide="play" class="w-4 h-4 fill-current"></i>
+                        <span>레이스 시작</span>
+                    </button>
+                    <button id="resetBtn" class="py-2.5 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 transition flex items-center justify-center cursor-pointer" title="초기 위치로 리셋">
+                        <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 관전자 전용 안내 문구 (관전자 모드일 때 표시) -->
+            <div id="viewerNotice" class="hidden bg-indigo-950/40 border border-indigo-500/30 rounded-xl p-3.5 text-xs text-indigo-200 space-y-1.5">
+                <div class="font-bold flex items-center gap-1.5 text-indigo-300">
+                    <i data-lucide="eye" class="w-4 h-4"></i>
+                    <span>실시간 관전 모드</span>
+                </div>
+                <p class="text-slate-300 leading-relaxed">방장이 룰렛을 시작하면 모든 구슬의 움직임이 실시간으로 동기화됩니다. 하단 이모지 버튼으로 응원해 보세요!</p>
+            </div>
+
+        </div>
+    </aside>
+
+    <!-- 중앙/우측: 핀볼 캔버스 & 실시간 순위 -->
+    <main class="flex-1 relative bg-slate-950 flex items-center justify-center overflow-hidden">
+        <!-- 물리 엔진 캔버스 컨테이너 -->
+        <div id="canvasWrapper" class="relative w-full h-full flex items-center justify-center">
+            <canvas id="worldCanvas"></canvas>
+
+            <!-- 슬로우 모션 배너 -->
+            <div id="climaxBanner" class="hidden absolute top-5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-extrabold tracking-widest uppercase animate-pulse pointer-events-none">
+                ⚡ FINAL CLIMAX · SLOW MOTION
+            </div>
+
+            <!-- 실시간 순위표 오버레이 -->
+            <div class="absolute top-4 left-4 bg-slate-900/80 backdrop-blur-md border border-slate-800 rounded-xl p-3 w-44 pointer-events-none">
+                <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2 flex items-center justify-between">
+                    <span>실시간 순위</span>
+                    <span id="aliveCountText" class="text-indigo-400 font-mono">0/0</span>
+                </div>
+                <ul id="leaderboardList" class="space-y-1 text-xs"></ul>
+            </div>
+
+            <!-- 관전자 이모지 리액션 플로팅 레이어 -->
+            <div id="reactionLayer" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+
+            <!-- 하단 리액션 바 -->
+            <div class="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-slate-900/85 backdrop-blur-md border border-slate-700/80 px-3 py-1.5 rounded-full shadow-xl z-10">
+                <span class="text-[11px] text-slate-400 mr-1 hidden sm:inline">리액션</span>
+                <button data-emoji="🔥" class="reaction-btn w-8 h-8 rounded-full hover:bg-slate-800 active:scale-125 transition text-base cursor-pointer">🔥</button>
+                <button data-emoji="👏" class="reaction-btn w-8 h-8 rounded-full hover:bg-slate-800 active:scale-125 transition text-base cursor-pointer">👏</button>
+                <button data-emoji="😱" class="reaction-btn w-8 h-8 rounded-full hover:bg-slate-800 active:scale-125 transition text-base cursor-pointer">😱</button>
+                <button data-emoji="😂" class="reaction-btn w-8 h-8 rounded-full hover:bg-slate-800 active:scale-125 transition text-base cursor-pointer">😂</button>
+                <button data-emoji="💎" class="reaction-btn w-8 h-8 rounded-full hover:bg-slate-800 active:scale-125 transition text-base cursor-pointer">💎</button>
+            </div>
+
+            <!-- 최종 우승자 모달 -->
+            <div id="winnerModal" class="hidden absolute inset-0 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center z-30 p-4">
+                <div class="bg-slate-900 border border-indigo-500/40 rounded-2xl p-6 max-w-sm w-full text-center shadow-2xl shadow-indigo-950/60 transform transition-all">
+                    <div class="w-14 h-14 rounded-2xl bg-gradient-to-tr from-amber-400 to-orange-500 mx-auto flex items-center justify-center mb-3 shadow-lg shadow-amber-500/30">
+                        <i data-lucide="trophy" class="w-8 h-8 text-slate-950"></i>
+                    </div>
+                    <div id="winnerConditionLabel" class="text-xs font-bold text-indigo-400 uppercase tracking-wider mb-1">1등 최종 당첨!</div>
+                    <h2 id="winnerNameText" class="text-2xl font-black text-white mb-4 break-all">당첨자 이름</h2>
+                    <button id="closeWinnerModalBtn" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm transition cursor-pointer">
+                        확인
+                    </button>
+                </div>
+            </div>
+
+        </div>
+    </main>
+</div>
+
+<!-- 닉네임 입장 모달 (초대 링크로 들어온 관전자용) -->
+<div id="joinModal" class="hidden fixed inset-0 bg-slate-950/85 backdrop-blur-md flex items-center justify-center z-50 p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-sm w-full shadow-2xl">
+        <h2 class="text-lg font-bold text-white mb-1">마블 룰렛 관전 입장</h2>
+        <p class="text-xs text-slate-400 mb-4">방장에게 표시될 닉네임을 입력해주세요. (최대 8인)</p>
+        <input id="joinNicknameInput" type="text" maxlength="12" placeholder="닉네임 입력 (예: 리노트)" class="w-full bg-slate-950 border border-slate-700 focus:border-indigo-500 focus:outline-none rounded-xl px-3.5 py-2.5 text-sm text-white mb-3" />
+        <button id="confirmJoinBtn" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm transition cursor-pointer">
+            관전방 입장하기
+        </button>
+    </div>
+</div>
+
+<!-- 토스트 알림 -->
+<div id="toast" class="fixed bottom-5 right-5 bg-slate-800 border border-slate-700 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-xl opacity-0 pointer-events-none transition-opacity duration-300 z-50"></div>
+
+<!-- Custom JavaScript -->
+<script src="script.js"></script>
+</body>
+</html>
